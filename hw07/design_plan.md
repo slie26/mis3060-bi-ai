@@ -119,4 +119,81 @@ Claude's numbers were otherwise correct: I checked them against the extract ($2.
 
 ## 6. Claude-assisted formatting measure
 
-*(To be added after Page 1 is built: Claude's draft, my final DAX, and what I changed and why.)*
+**What it does:** `Growth Title` is a dynamic insight title on the firm-total stacked bar (Format → General → Title → **fx** → Field value). It rewrites itself when the year slicer changes, so the headline is always the correct answer to "markets or new money?" for the selected year, instead of a typed title that is only right for 2024.
+
+**Prompt and Claude's full response:** `claude/formatting_measure_session.md`. I gave Claude the four existing measures, the target wording for 2024, the format rules ($M/$B, whole %), and the edge cases to handle: no prior year (2020), several years selected, and a year when AUM fell (2022).
+
+### Claude's draft
+
+```DAX
+Growth Title =
+VAR SelYear   = SELECTEDVALUE ( dim_date[year] )
+VAR EndAUM    = [Ending AUM]
+VAR PriorAUM  = [Ending AUM LY]
+VAR Flows     = [Net Flows]
+VAR Mkt       = [Market Change]
+VAR Growth    = EndAUM - PriorAUM          -- = Mkt + Flows
+VAR MktShare  = DIVIDE ( Mkt, Growth )     -- blank if Growth = 0
+VAR GrowthTxt =
+    IF ( ABS ( Growth ) >= 999.5e6,
+         FORMAT ( ABS ( Growth ) / 1e9, "$0.0" ) & "B",
+         FORMAT ( ABS ( Growth ) / 1e6, "$0" ) & "M" )
+VAR MktTxt =
+    IF ( ABS ( Mkt ) >= 999.5e6,
+         FORMAT ( ABS ( Mkt ) / 1e9, "$0.0" ) & "B",
+         FORMAT ( ABS ( Mkt ) / 1e6, "$0" ) & "M" )
+VAR FlowsTxt =
+    IF ( ABS ( Flows ) >= 999.5e6,
+         FORMAT ( ABS ( Flows ) / 1e9, "$0.0" ) & "B",
+         FORMAT ( ABS ( Flows ) / 1e6, "$0" ) & "M" )
+RETURN
+SWITCH (
+    TRUE (),
+    ISBLANK ( SelYear ),
+        "Select a single year to see where growth came from",
+    ISBLANK ( EndAUM ),
+        "No AUM data for " & SelYear,
+    ISBLANK ( PriorAUM ),
+        SelYear & " is the first year of data, so there is no prior year to compare",
+    Growth = 0,
+        "AUM was flat in " & SelYear,
+    Growth < 0 && Mkt < 0,
+        IF ( Flows >= 0,
+             "AUM fell " & GrowthTxt & " in " & SelYear & ": markets lost " & MktTxt
+                 & ", while new money added " & FlowsTxt,
+             "AUM fell " & GrowthTxt & " in " & SelYear & ": markets lost " & MktTxt
+                 & " and clients withdrew " & FlowsTxt ),
+    Growth < 0,
+        "AUM fell " & GrowthTxt & " in " & SelYear & ": withdrawals of " & FlowsTxt
+            & " outweighed " & MktTxt & " of market gains",
+    Flows < 0,
+        "Markets drove all of " & SelYear & " growth (+" & MktTxt & "), despite "
+            & FlowsTxt & " of net withdrawals",
+    Mkt < 0,
+        "New money drove all of " & SelYear & " growth (+" & FlowsTxt & "), despite a "
+            & MktTxt & " market loss",
+    MktShare >= 0.5,
+        "Markets drove " & FORMAT ( MktShare, "0%" ) & " of " & SelYear
+            & " growth; new money added only " & FlowsTxt,
+    "New money drove " & FORMAT ( 1 - MktShare, "0%" ) & " of " & SelYear
+        & " growth; markets added " & MktTxt
+)
+```
+
+### My final DAX
+
+**Identical to Claude's draft.** It saved without errors, and I tested it with the year slicer on every year:
+
+| Year | Title shown | Checked against |
+|---|---|---|
+| 2024 | Markets drove 96% of 2024 growth; new money added only $78M | Market change $2,007,087,286.60 ÷ growth $2,084,600,341.86 = 96.3%; net flows $77,513,055.26 |
+| 2023 | Markets drove 94% of 2023 growth; new money added only $78M | Extract 2023 totals |
+| 2022 | AUM fell $702M in 2022: markets lost $778M, while new money added $76M | Extract 2022 totals |
+| 2021 | Markets drove 97% of 2021 growth; new money added only $50M | Extract 2021 totals |
+| 2020 | 2020 is the first year of data, so there is no prior year to compare | No 2019 data |
+
+### What I changed and why
+
+- **Nothing in the DAX.** It ran as written and every year matched the extract.
+- **What I checked before accepting it:** that the scientific-notation literals (`999.5e6`, `1e9`) are valid DAX (they are), that `DIVIDE` returns blank instead of an error when growth is zero, and that the share never shows over 100% (cases 7 and 8 catch years when one part is negative).
+- **A limitation I noticed but kept:** the 2022 title says "markets lost $778M", but 2022's Market Change also contains $1.13B of balances from clients who joined that year (see `data/README.md`), so the true market loss was larger. The title is faithful to the `Market Change` measure as the assignment defines it, and the caveat text box on the page explains what Market Change includes. The report opens on 2024, when no clients joined or left, so the default title is not affected.
