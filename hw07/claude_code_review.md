@@ -59,3 +59,59 @@ The fact `advisor_id` matches `dim_client.advisor_id` on 100% of snapshot and tr
 1. Decide how new and departed clients' balances are handled in `market_change` (#1).
 2. Decide whether to keep or exclude the post-departure flows (#2).
 3. Replace checks 1–3 with ones that can actually fail: no zero-AUM cells, an independent `net_flows` reconciliation, and a positive-amount assert.
+
+## Review of 01_reconcile_kpis.py
+I found no bug that makes today's numbers wrong. All 44 KPI rows and all 32 extract rows match, and the differences are tiny (largest about 1e-5 dollars). The bigger problem is that several checks can't fail on this data, so the 100% match proves less than it seems. I didn't change any files.
+
+## Checks that pass when they shouldn't
+
+**1. The real data never tests the hard logic.** I checked the source CSVs. The self-test shows the pandas logic is right, but it tells you nothing about the Power BI side:
+
+| Logic | What the real data has | Result |
+|---|---|---|
+| Leaving out suspect rows (alpha) | UHNW has **0** suspect rows on 2024-12-01. Retail has 148. | A DAX alpha that forgets the suspect filter still matches on Page 2. |
+| Blank alpha stays in the denominator | 0 blank alphas on 2024-12-01 | Never tested |
+| Using the last date in the slice | 0 clients left or joined between Dec 2023 and Dec 2024 | Never tested |
+| Region from the fact row's advisor | The snapshot advisor equals `dim_client.advisor_id` for every row, and no client changed region | A model that took region from `dim_client` gets the same numbers |
+
+Choosing **Retail** as the Page 2 tier would make the suspect-filter check meaningful. Otherwise, say in the write-up that this check passes only because the cases never come up.
+
+**2. The self-test's region check can't fail.** [01_reconcile_kpis.py:389-390](scripts/01_reconcile_kpis.py#L389-L390) says client 20's `dim_client` advisor "would be advisor 1". But the test's `clients` frame has no `advisor_id` column, and `load_data` never reads one ([line 156](scripts/01_reconcile_kpis.py#L156)). There is no other path the code could take, so the check proves nothing. It needs a `dim_client.advisor_id` that differs from the fact row's advisor.
+
+**3. The ratio tolerance is absolute, so it is loose for small ratios.** `RATIO_TOL = 0.0001` gives very different slack depending on the measure:
+- **Fee Yield (bps):** 36.14, so about 0.0003% relative slack (very strict).
+- **AUM YoY %:** 0.196, so about 0.05%.
+- **AUM-Weighted Alpha:** 0.0141, so about **0.7%**.
+- **Organic Growth Rate:** 0.00728, so about **1.4%**.
+
+Organic Growth is partly protected because Net Flows and Ending AUM LY are checked to the cent. Alpha has no separate component check, so an error of up to 1 bp of alpha passes. A relative tolerance (e.g. `rel_tol=1e-6`), or tolerances set per measure, would be fairer.
+
+## Places where pandas copies Power BI's logic
+
+The script never reads Power BI values during Part 1, so the numbers are computed independently. The rules, though, were written to match the DAX, so a design mistake in the model would show up on both sides and still match:
+
+- **`dax_subtract` in Market Change** ([line 326](scripts/01_reconcile_kpis.py#L326)): when Ending AUM LY is blank (e.g. 2020), Market Change becomes Ending AUM − Net Flows, so the whole balance counts as market gain. In business terms it should be blank. AUM YoY % ([lines 318-322](scripts/01_reconcile_kpis.py#L318-L322)) handles blanks explicitly, so the two are inconsistent. This has no effect on 2024 because `compare` fails any blank.
+- **Blank-alpha AUM kept in the denominator** ([lines 340-350](scripts/01_reconcile_kpis.py#L340-L350)): the comment justifies this as "what SUMX does". That describes DAX, not the business rule. A blank alpha arguably shouldn't dilute the average.
+- **Rules copied from the model:** the alpha thresholds (±0.02), Fee Yield taken from `fact_fees` rather than the `Advisory Fee` transaction rows (48.7M vs 62.2M in 2024), and the choice of advisor that sets region. These are reasonable, but pandas checks that Power BI gives the same answer, not that the rules are right.
+- **Problems in the source data:** both sides read the same CSVs, so issues like duplicate snapshots would match. I found none, but only withdrawals are checked for non-positive amounts, not deposits.
+
+## Smaller bugs and robustness issues
+
+- **Duplicate Power BI rows are counted 3 times** ([lines 535-550](scripts/01_reconcile_kpis.py#L535-L550)): each copy is compared in the loop, then another failure row is added. The run still fails correctly, but "Rows checked" is inflated.
+- **Missing tier labels can slip through for fees** ([line 134](scripts/01_reconcile_kpis.py#L134)): `.astype(str)` turns a missing `client_tier` in `dim_client` into the string `"nan"`, which the `isna()` check misses. The tier-set check catches it for snapshots and transactions, but it doesn't cover fees ([line 185](scripts/01_reconcile_kpis.py#L185)).
+- **The tier/region add-up check can crash with an unclear error** ([line 660](scripts/01_reconcile_kpis.py#L660)): if any slice is blank, `sum()` raises a `TypeError` instead of the clear `require` message.
+- **Extract check gaps** ([line 591](scripts/01_reconcile_kpis.py#L591)):
+  - It checks that there are 15 rows for 2024, not that each tier × region pair appears exactly once. A duplicate pair plus a missing pair whose values are 0 would pass.
+  - `sum(min_count=1)` hides cells that are blank while others in the group aren't.
+  - It never checks the firm total, `new_client_aum`, `lost_client_aum`, or any year other than 2024.
+- **`to_flag`** ([line 112](scripts/01_reconcile_kpis.py#L112)) silently treats values like `"Y"` or `"yes"` as not suspect. The current data only has 0 and 1.
+
+## Things that are fine
+
+- The tolerances for currency amounts and extract rounding.
+- Parsing values with a trailing dot like `"244."`, and failing on `nan`, `inf`, comma-formatted or `%` text.
+- Treating blank as a failure.
+- Flagging missing and unknown rows.
+- Comparing the extract to both the Power BI and the pandas values.
+- Normalizing dates.
+- Shifting the slice back one year to mirror `SAMEPERIODLASTYEAR`.
