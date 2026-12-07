@@ -240,8 +240,9 @@ if not regions.empty:
     top_r = regions.sort_values("total").iloc[-1]
     mostly_markets = (regions["market_change"] > regions["net_flows"]).all()
     lead = f"{top_r['region']} led with {money(top_r['total'])}"
-    region_title = (f"Every region grew mostly from markets; {lead}"
-                    if mostly_markets else f"Growth sources differ by region; {lead}")
+    # <br> puts the second half on its own line so the title fits narrow columns.
+    region_title = (f"Every region grew mostly from markets;<br>{lead}"
+                    if mostly_markets else f"Growth sources differ by region;<br>{lead}")
     region_fig = split_bar(regions, "region", region_title)
 
 left, right = st.columns(2)

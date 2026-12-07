@@ -51,7 +51,7 @@ It rebuilds the Assignment 7 Power BI report (Page 1 "Growth Drivers", Page 2 "S
 - **Advisor Explorer page**:
   - (a) **Scorecard for ALL advisors**: `st.dataframe` with Ending AUM, clients, effective fee rate (bps), gap vs. firm fee rate (bps) and a flag. Formatted with `st.column_config` (money, bps, flag icon).
   - (b) **Drill into one advisor**: advisor `st.selectbox` -> KPI cards (`st.metric`), AUM trend (Plotly line) and a Top 10 clients table (`st.dataframe`).
-  - Flag rule (shown as a caption under the scorecard): flag if the advisor's fee rate is more than 5 bps below the firm's (gap < -5 bps).
+  - Flag rule (shown as a caption under the scorecard): flag if the advisor's fee rate is more than 3 bps away from the firm's in either direction: "▼ below firm" if gap < -3 bps, "▲ above firm" if gap > +3 bps, empty otherwise.
 - **Client Explorer page**:
   - Client list for every client (`st.dataframe`), with a CSV download button (`st.download_button`).
   - Detail view for one client (client `st.selectbox`): Plotly line chart of the client's return vs. its benchmark return by month (return_ytd vs. benchmark_return_ytd, labelled with the benchmark name).
