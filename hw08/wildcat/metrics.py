@@ -11,8 +11,6 @@ Rules:
 - Rates are always recomputed from sums, never averaged.
 """
 
-import math
-
 import pandas as pd
 
 NAN = float("nan")

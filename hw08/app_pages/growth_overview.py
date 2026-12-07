@@ -136,7 +136,8 @@ for i, level in enumerate(running):
 waterfall.update_layout(
     title=waterfall_title,
     yaxis={
-        "range": [0, split["ending_aum"] / 1e9 * 1.15],  # y-axis starts at $0
+        # y-axis starts at $0; top fits the tallest step, even when AUM fell
+        "range": [0, max(ly, ly + nf, end) / 1e9 * 1.15],
         "tickprefix": "$", "ticksuffix": "B", "tickformat": ".0f",
         "title": None,
     },
@@ -238,11 +239,14 @@ if not tiers.empty:
 regions = split_by("region")
 if not regions.empty:
     top_r = regions.sort_values("total").iloc[-1]
-    mostly_markets = (regions["market_change"] > regions["net_flows"]).all()
+    mostly_markets = (
+        (regions["total"] > 0) & (regions["market_change"] > regions["net_flows"])
+    ).all()
     lead = f"{top_r['region']} led with {money(top_r['total'])}"
     # <br> puts the second half on its own line so the title fits narrow columns.
     region_title = (f"Every region grew mostly from markets;<br>{lead}"
-                    if mostly_markets else f"Growth sources differ by region;<br>{lead}")
+                    if mostly_markets
+                    else f"AUM change by region: net flows and market change;<br>{lead}")
     region_fig = split_bar(regions, "region", region_title)
 
 left, right = st.columns(2)
@@ -267,10 +271,11 @@ trend = filtered.groupby("month", as_index=False)["ending_aum"].sum()
 trend = trend[trend["ending_aum"] > 0]
 first, last = trend.iloc[0], trend.iloc[-1]
 change = share(last["ending_aum"] - first["ending_aum"], first["ending_aum"])
+verb = "grew" if last["ending_aum"] >= first["ending_aum"] else "fell"
 trend_title = (
-    f"AUM grew from {money(first['ending_aum'])} in {first['month']:%b %Y} "
+    f"AUM {verb} from {money(first['ending_aum'])} in {first['month']:%b %Y} "
     f"to {money(last['ending_aum'])} in {last['month']:%b %Y}"
-    + (f" (+{change:.0%})" if pd.notna(change) and change > 0 else "")
+    + (f" ({change:+.0%})" if pd.notna(change) else "")
 )
 
 trend_fig = go.Figure(

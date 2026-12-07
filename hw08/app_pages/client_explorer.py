@@ -133,6 +133,7 @@ caption_slot.caption(
     f"Risk: {describe(risk, risk_options)} · "
     f"AUM: ${low:,.1f}M–${high:,.1f}M · "
     f"Suspect returns: {'excluded' if exclude_suspect else 'included'}"
+    .replace("$", "\\$")  # every $ escaped so Markdown does not read it as math
 )
 
 # Empty state: the page filters removed every client.

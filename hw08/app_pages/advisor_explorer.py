@@ -204,6 +204,7 @@ c5.metric(
     "n/a" if pd.isna(alpha) else f"{alpha:.2%}",
     delta=alpha_signal(alpha),
     delta_color="off",
+    delta_arrow="off",  # a label, not a change: no up/down arrow
     border=True,
 )
 
