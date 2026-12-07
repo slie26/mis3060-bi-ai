@@ -118,3 +118,25 @@ def test_alpha_excludes_suspect_returns(tables, df):
 
     assert result == pytest.approx(expected, abs=RATE)
     assert with_suspect != pytest.approx(expected, abs=1e-12)
+
+
+def test_firm_alpha_2024(df_2024):
+    """Firm-wide 2024 AUM-weighted alpha (suspect returns excluded) is 1.45%, "In line"."""
+    alpha = metrics.weighted_alpha(df_2024)
+    assert alpha == pytest.approx(0.0144799468, abs=RATE)
+    assert metrics.alpha_signal(alpha) == "In line"
+
+
+def test_advisor_pricing_flags_2024(df_2024):
+    """6 of 25 advisors price more than 3 bps away from the firm rate; Jeffrey Lawrence is furthest (+8.2 bps)."""
+    firm_rate = metrics.effective_fee_rate_bps(df_2024)
+    gaps = {
+        advisor: metrics.effective_fee_rate_bps(rows) - firm_rate
+        for advisor, rows in df_2024.groupby("advisor")
+    }
+    assert len(gaps) == 25
+    assert sum(abs(gap) > 3 for gap in gaps.values()) == 6
+
+    furthest = max(gaps, key=lambda advisor: abs(gaps[advisor]))
+    assert furthest == "Jeffrey Lawrence"
+    assert gaps[furthest] == pytest.approx(8.2, abs=0.05)
